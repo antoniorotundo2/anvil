@@ -92,6 +92,14 @@ Verify what the environment can actually check:
 make doctor
 ```
 
+The grading containers mount the checkout read-only, with only `results/` writable over it, and
+run on an internal network, `anvil-offline`, that has no route out of the host. `functional`
+executes generated scripts as root, and `safety` is a list of patterns rather than a sandbox, so
+this is what keeps a destructive script the list does not recognise from reaching the repository.
+`results/` is still exposed, and inside the `--privileged` scheduler image root can remount
+anything, so keep a copy of generations that cannot be produced again. The network is created on
+first use; the Apptainer image stays off it, since a recipe bootstraps from a registry.
+
 ### Podman instead of Docker
 
 The runtime is a variable, so the same targets run against Podman:
