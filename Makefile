@@ -40,7 +40,25 @@ RECIPE_GENERATIONS ?= results/recipe_generations.jsonl
 VERIFY_OUT  ?= results/verification.json
 REPAIR_VERIFY_OUT ?= results/repair_verification.json
 RECIPE_VERIFY_OUT ?= results/recipe_verification.json
-DOCKER_RUN  = $(RUNTIME) run --rm -v "$(PWD)":/work -w /work $(IMAGE)
+# What a generated script can reach while it is graded. `functional` runs it as root inside
+# the container, and `safety` is a list of patterns, not a sandbox: `rm -r -f /*` is not on
+# it, and with the checkout mounted read-write it would have taken the repository, its
+# history and every saved run with it. So the checkout is read-only and only `results/`,
+# where every target writes, is mounted writable over it.
+#
+# Inside the `--privileged` scheduler image root can remount anything, so there this stops
+# a destructive command and not a script written to get out. `results/` stays exposed in
+# both: keep a copy of generations that cannot be produced again.
+WORK_MOUNT = -v "$(PWD)":/work:ro -v "$(PWD)/results":/work/results -w /work
+# The two inducers write the task files themselves. What they grade is the canonical
+# solutions and faults derived from them, never a model's output, so they keep the old one.
+WORK_MOUNT_RW = -v "$(PWD)":/work -w /work
+# No route out, either. Not `--network none`: SLURM resolves the controller's name with
+# AI_ADDRCONFIG, which returns nothing on a host whose only interface is loopback, and
+# slurmctld dies on "Unable to resolve". An internal network gives the container an address
+# and no gateway. The apptainer image is not on it: a recipe bootstraps from a registry.
+OFFLINE_NET ?= anvil-offline
+DOCKER_RUN  = $(RUNTIME) run --rm --network $(OFFLINE_NET) $(WORK_MOUNT) $(IMAGE)
 # Real submission needs slurmd, and slurmd needs to create its stepd scope under
 # /sys/fs/cgroup, which a plain `docker run` mounts read-only. Nothing else in the
 # project needs these two flags: `sbatch --test-only` never talks to a daemon.
@@ -50,7 +68,7 @@ DOCKER_RUN  = $(RUNTIME) run --rm -v "$(PWD)":/work -w /work $(IMAGE)
 # docs/REFERENCE_CLUSTER.md.
 SCHED_IMAGE ?= anvil:sched
 DOCKER_RUN_SCHED = $(RUNTIME) run --rm --privileged --cgroupns=host \
-	-v "$(PWD)":/work -w /work $(SCHED_IMAGE)
+	--network $(OFFLINE_NET) $(WORK_MOUNT) $(SCHED_IMAGE)
 # apptainer's unprivileged build/run needs these two beyond the default image:
 # seccomp=unconfined for the build's user namespace, /dev/fuse to mount the
 # built .sif at run time. See docker/Dockerfile for what was tried and ruled
@@ -64,12 +82,12 @@ DOCKER_RUN_APPTAINER = $(RUNTIME) run --rm --security-opt seccomp=unconfined \
 	--security-opt apparmor=unconfined --security-opt systempaths=unconfined \
 	--device /dev/fuse \
 	-e ANVIL_APPTAINER_UNPRIVILEGED=$(APPTAINER_UNPRIVILEGED) \
-	-v "$(PWD)":/work -w /work $(APPTAINER_IMAGE)
+	$(WORK_MOUNT) $(APPTAINER_IMAGE)
 
 .PHONY: help install install-models test lint doctor run verify guards guards-sbatch docker-guards-sbatch docker-build-sched \
         induce-exec docker-guards-enforcement docker-guards-coreutils paper \
         induce-t2 repair guards-t2 generate-repair \
-        docker-build docker-test docker-run docker-verify docker-repair \
+        docker-sandbox docker-build docker-test docker-run docker-verify docker-repair \
         docker-verify-repair generate \
         recipe guards-t3 docker-build-apptainer docker-recipe docker-guards-t3 \
         generate-recipe docker-verify-recipe clean
@@ -185,7 +203,7 @@ print('sbatch guards OK: %d functional samples ran for real, %d skipped, broken 
 # the accounting-enabled image, since the default one cannot execute a job at all. Where
 # a scheduler accepts jobs without running them every sample comes back skipped, and the
 # check below calls that a failure rather than passing vacuously.
-docker-build-sched:
+docker-build-sched: docker-sandbox
 	$(RUNTIME) build -t $(SCHED_IMAGE) --build-arg WITH_SLURMDBD=1 docker/
 
 docker-guards-sbatch: docker-build-sched
@@ -209,6 +227,7 @@ print('sbatch guards OK in the container: %d functional samples ran for real, %d
 # F8 is induced under real submission, because that is the only place it fails: the value
 # it writes is well formed, within spec and accepted by the scheduler. Regenerating it
 # needs the accounting image, hence the container.
+induce-exec: WORK_MOUNT = $(WORK_MOUNT_RW)
 induce-exec: docker-build-sched
 	$(DOCKER_RUN_SCHED) python -m anvil.cli induce --tasks $(EXEC_TASKS) \
 		--reference $(EXEC_REFERENCE) --out $(EXEC_REPAIR_TASKS) --executor sbatch
@@ -259,6 +278,7 @@ print('enforcement guards OK: the memory under-request is caught only by executi
 # submittability is one of the levels doing the refusing, so a host without the reference
 # cluster would build a different task set. `anvil induce` refuses outright there now, and
 # this target stops depending on whatever scheduler the developer's machine happens to run.
+induce-t2: WORK_MOUNT = $(WORK_MOUNT_RW)
 induce-t2: docker-build
 	$(DOCKER_RUN) python -m anvil.cli induce --tasks $(TASKS) --reference $(REFERENCE) \
 		--out $(REPAIR_TASKS)
@@ -309,11 +329,22 @@ sys.exit('FAIL: static checks promote defective recipes') if all(b[l]['pass@1']=
 print('T3 lenient guards OK (syntax/resource_fit/safety). Run docker-guards-t3 for the strict bracket.')"
 
 # --- container (recommended) ------------------------------------------------
-docker-build:
+# The network the grading containers run on and the one directory they may write to,
+# both of which have to exist before the first `run`. Creating the network is
+# idempotent, and it is internal: no gateway, so nothing a generated script starts can
+# reach outside the host.
+docker-sandbox:
+	@mkdir -p results
+	@$(RUNTIME) network inspect $(OFFLINE_NET) >/dev/null 2>&1 || \
+		$(RUNTIME) network create --internal $(OFFLINE_NET) >/dev/null
+
+docker-build: docker-sandbox
 	$(RUNTIME) build -t $(IMAGE) docker/
 
+# No cache: the checkout is read-only in there, and pytest would warn on every run that it
+# cannot write `.pytest_cache`.
 docker-test: docker-build
-	$(DOCKER_RUN) python -m pytest -q
+	$(DOCKER_RUN) python -m pytest -q -p no:cacheprovider
 
 docker-run: docker-build
 	$(DOCKER_RUN) python -m anvil.cli run --model oracle --tasks $(TASKS) -v
@@ -324,7 +355,7 @@ docker-repair: docker-build
 
 # apptainer is opt-in (see docker/Dockerfile): most anvil work never touches
 # it, and its PPA install adds real build time.
-docker-build-apptainer:
+docker-build-apptainer: docker-sandbox
 	$(RUNTIME) build -t $(APPTAINER_IMAGE) --build-arg WITH_APPTAINER=1 docker/
 
 docker-recipe: docker-build-apptainer

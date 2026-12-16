@@ -53,6 +53,20 @@ fi
 STAMP="$(date +%Y%m%d_%H%M%S)"
 OUT="${OUT:-results/crossdist_${STAMP}}"
 mkdir -p "$OUT"
+# The containers can write to `results/` and nowhere else in the checkout, see WORK_MOUNT in
+# the Makefile, so a report directory anywhere else would fail on the first cell.
+case "$(cd "$OUT" && pwd -P)" in
+  "$(pwd -P)/results"/*) ;;
+  *) echo "OUT=${OUT} is outside results/, the only directory the containers can write." >&2
+     exit 2 ;;
+esac
+
+# Same isolation as the Makefile's grading targets (WORK_MOUNT and OFFLINE_NET there): the
+# checkout read-only with `results/` writable over it, and an internal network with no route
+# out, so a generated script graded here cannot reach the repository or the outside.
+OFFLINE_NET="${OFFLINE_NET:-anvil-offline}"
+"$RUNTIME" network inspect "$OFFLINE_NET" >/dev/null 2>&1 \
+  || "$RUNTIME" network create --internal "$OFFLINE_NET" >/dev/null
 
 echo "==> Cross-distribution ablation"
 echo "    generations: ${#GENERATIONS[@]} cells from ${RUN_DIR}"
@@ -79,7 +93,8 @@ for gen in "${GENERATIONS[@]}"; do
       continue
     fi
     echo "  [run ] ${cell} in ${base}"
-    "$RUNTIME" run --rm -v "$PWD":/work -w /work "$tag" \
+    "$RUNTIME" run --rm --network "$OFFLINE_NET" \
+      -v "$PWD":/work:ro -v "$PWD/results":/work/results -w /work "$tag" \
       python -m anvil.cli verify --generations "$gen" --tasks "$TASKS" --out "$dest" \
       >/dev/null || echo "  [FAIL] ${cell} in ${base}"
   done

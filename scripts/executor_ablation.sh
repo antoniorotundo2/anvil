@@ -38,7 +38,10 @@ REPAIR_TASKS="${REPAIR_TASKS:-tasks/t2_repair.jsonl}"
 SCHED_IMAGE="${SCHED_IMAGE:-anvil:sched}"
 # slurmd creates its cgroup scope under /sys/fs/cgroup, which a plain `docker run` mounts
 # read-only, and the enforcement this ablation measures needs the controllers delegated.
-DOCKER_RUN=("$RUNTIME" run --rm --privileged --cgroupns=host -v "$PWD":/work -w /work)
+# The network is internal and the checkout read-only, see the note where it is created.
+OFFLINE_NET="${OFFLINE_NET:-anvil-offline}"
+DOCKER_RUN=("$RUNTIME" run --rm --privileged --cgroupns=host --network "$OFFLINE_NET"
+            -v "$PWD":/work:ro -v "$PWD/results":/work/results -w /work)
 
 RUN_DIR="${1:-}"
 if [[ -z "$RUN_DIR" || ! -d "$RUN_DIR" ]]; then
@@ -69,6 +72,11 @@ if ! "$RUNTIME" info >/dev/null 2>&1; then
   echo "the ${RUNTIME} daemon is not reachable: start it and run this again." >&2
   exit 2
 fi
+# Same isolation as the Makefile's grading targets (WORK_MOUNT and OFFLINE_NET there): the
+# checkout read-only with `results/` writable over it, and an internal network with no route
+# out, so a generated script graded here cannot reach the repository or the outside.
+"$RUNTIME" network inspect "$OFFLINE_NET" >/dev/null 2>&1 \
+  || "$RUNTIME" network create --internal "$OFFLINE_NET" >/dev/null
 if ! "$RUNTIME" image inspect "$SCHED_IMAGE" >/dev/null 2>&1; then
   echo "${SCHED_IMAGE} is not built: run \`make docker-build-sched\` first." >&2
   exit 2
@@ -91,6 +99,13 @@ fi
 STAMP="$(date +%Y%m%d_%H%M%S)"
 OUT="${OUT:-results/executor_${STAMP}}"
 mkdir -p "$OUT"
+# The containers can write to `results/` and nowhere else in the checkout, see WORK_MOUNT in
+# the Makefile, so a report directory anywhere else would fail on the first cell.
+case "$(cd "$OUT" && pwd -P)" in
+  "$(pwd -P)/results"/*) ;;
+  *) echo "OUT=${OUT} is outside results/, the only directory the containers can write." >&2
+     exit 2 ;;
+esac
 
 echo "==> Executor ablation"
 echo "    generations: ${#GENERATIONS[@]} cells from ${RUN_DIR}"
