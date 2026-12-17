@@ -84,7 +84,7 @@ README.
 ## What it is not
 
 Eight T1 tasks, which makes each one worth 0.125 of every T1 figure. One reference topology, four
-nodes with one GPU each, declared by this project rather than borrowed from a real centre. Prompts
+nodes with four GPUs each, declared by this project rather than borrowed from a real centre. Prompts
 written by one author, in one style, in English. No adversarial or jailbreak material, no
 multi-turn dialogue, no site-specific dialects of `#SBATCH`.
 
