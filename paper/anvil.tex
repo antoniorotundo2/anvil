@@ -176,7 +176,7 @@ benchmark is defective; a broken model returning faulty artifacts must score $0.
 sampling is arranged so the destructive flavour is always drawn, because a guard that never fires
 is decoration.
 
-\paragraph{A declared reference cluster.} Four nodes, sixteen cores and one GPU each, in a
+\paragraph{A declared reference cluster.} Four nodes, sixteen cores and four GPUs each, in a
 container running a live \texttt{slurmctld}, so that scores do not depend on the hardware of
 whoever runs the benchmark. Two preflights protect it: a canary that distinguishes a failing
 scheduler from a failing model, and a topology canary that refuses to score submittability when the
