@@ -33,7 +33,8 @@ def _slugs(text: str) -> set[str]:
 
 
 def _documents() -> list[Path]:
-    return [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
+    root = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "SECURITY.md")]
+    return [*root, *sorted((ROOT / "docs").glob("*.md"))]
 
 
 def test_every_internal_link_reaches_a_file():

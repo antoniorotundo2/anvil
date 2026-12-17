@@ -237,6 +237,9 @@ five run:
 anvil check job.sh --task t1_mpi_multinode
 ```
 
+With `--task` the script is executed, on this machine and as you, so for a script you did not
+write add `--no-exec` or check it in the container; [SECURITY.md](SECURITY.md) says why.
+
 The exit code is 0 when every level that ran is satisfied and 1 otherwise, which is what makes it
 usable from a pre-submission hook or a CI step. 2 means nothing was judged, because a script, the
 task file, the task or the policy could not be read, so a misconfigured hook is not mistaken for a
@@ -537,6 +540,8 @@ binary would say nothing about whether the paper changed.
 - [`docs/DATASET.md`](docs/DATASET.md): the task files, their schemas, and how to tell which copy you have
 - [`docs/OBSERVED_FAILURES.md`](docs/OBSERVED_FAILURES.md): failure classes observed on a real model
 - [`docs/HARDWARE.md`](docs/HARDWARE.md): development machine vs experiment machine
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): what a pull request needs, and which changes invalidate published numbers
+- [`SECURITY.md`](SECURITY.md): where generated scripts are executed, what isolates them, and how to report a way through
 
 ## Sponsorship
 
