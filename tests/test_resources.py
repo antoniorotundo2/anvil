@@ -41,7 +41,38 @@ def test_a_path_nobody_can_satisfy_comes_back_as_it_was(tmp_path, monkeypatch):
     """The caller then raises FileNotFoundError naming what the user asked for, rather
     than an internal directory they never mentioned."""
     monkeypatch.setattr(resources, "PACKAGED", tmp_path / "empty")
+    monkeypatch.setattr(resources, "CHECKOUT", tmp_path / "no_checkout")
     assert resolve("nowhere/t1_slurm.jsonl") == Path("nowhere/t1_slurm.jsonl")
+
+
+def test_an_editable_install_finds_the_checkout_it_points_at(tmp_path, monkeypatch):
+    """`make install` is editable, so there is no `anvil/data`: the files are only in the
+    checkout one level above the package. Run from anywhere else, the CLI default
+    `tasks/t1_slurm.jsonl` named nothing and `anvil check --task` ended in a traceback."""
+    checkout = tmp_path / "clone"
+    (checkout / "tasks").mkdir(parents=True)
+    (checkout / "policies").mkdir()
+    (checkout / "pyproject.toml").write_text("", encoding="utf-8")
+    (checkout / "tasks" / "t1_clone_only.jsonl").write_text("{}\n", encoding="utf-8")
+    (checkout / "policies" / "clone_site.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(resources, "PACKAGED", tmp_path / "no_wheel_data")
+    monkeypatch.setattr(resources, "PACKAGED_POLICIES", tmp_path / "no_wheel_policies")
+    monkeypatch.setattr(resources, "CHECKOUT", checkout)
+
+    assert resolve("tasks/t1_clone_only.jsonl") == checkout / "tasks" / "t1_clone_only.jsonl"
+    assert resolve("policies/clone_site.json") == checkout / "policies" / "clone_site.json"
+
+
+def test_a_directory_that_is_not_this_repository_is_never_read(tmp_path, monkeypatch):
+    """Installed from a wheel, one level above the package is site-packages. Whatever sits
+    there is not this project's data, and without `pyproject.toml` it is not consulted."""
+    stranger = tmp_path / "site-packages"
+    (stranger / "tasks").mkdir(parents=True)
+    (stranger / "tasks" / "t1_foreign.jsonl").write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(resources, "PACKAGED", tmp_path / "no_wheel_data")
+    monkeypatch.setattr(resources, "CHECKOUT", stranger)
+
+    assert resolve("tasks/t1_foreign.jsonl") == Path("tasks/t1_foreign.jsonl")
 
 
 def test_the_repository_task_files_resolve_to_the_repository(tmp_path):

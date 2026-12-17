@@ -13,6 +13,7 @@ the lookup that prefers the checkout and falls back to that copy:
   * a path that exists is used unchanged. A clone keeps behaving as it always has, and an
     explicit `--tasks some/other.jsonl` is never second-guessed;
   * otherwise, a file of the same name shipped inside the package;
+  * otherwise, under an editable install, the same file in the checkout it points at;
   * otherwise the original path, so the caller raises the usual FileNotFoundError naming
     what the user actually asked for rather than an internal directory they never
     mentioned.
@@ -35,18 +36,32 @@ PACKAGED = _HERE / "data"
 # no reason to expect. Found by installing from the repository URL and running what the
 # README says, which is the only way that class of defect shows up.
 PACKAGED_POLICIES = _HERE / "policies"
+# An editable install, which is what `make install` makes, has neither of the two above:
+# the mapping in pyproject.toml is applied when a wheel is built, and an editable install
+# builds none, so the package is the checkout's own `anvil/` and `anvil/data` does not
+# exist. `anvil check --task t1_gpu_single` then worked inside the clone and ended in a
+# traceback from any other directory. The checkout is one level up and still holds the
+# files, so it is the last place looked. `pyproject.toml` beside it is what says it is
+# this repository and not whatever directory happens to contain site-packages.
+CHECKOUT = _HERE.parent
+
+
+def _checkout_dirs() -> tuple[Path, ...]:
+    if not (CHECKOUT / "pyproject.toml").is_file():
+        return ()
+    return (CHECKOUT / "tasks", CHECKOUT / "policies")
 
 
 def resolve(path: str | Path) -> Path:
     """The task, reference, corpus or policy file `path` refers to.
 
-    The two directories are read here rather than frozen into a module-level tuple, so that
+    The directories are read here rather than frozen into a module-level tuple, so that
     a test pointing `PACKAGED` at a temporary directory still changes what this returns.
     """
     given = Path(path)
     if given.exists():
         return given
-    for directory in (PACKAGED, PACKAGED_POLICIES):
+    for directory in (PACKAGED, PACKAGED_POLICIES, *_checkout_dirs()):
         packaged = directory / given.name
         if packaged.is_file():
             return packaged
