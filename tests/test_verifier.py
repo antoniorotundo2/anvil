@@ -1398,6 +1398,39 @@ def test_check_reports_an_unknown_task_rather_than_grading_nothing(tmp_path):
     assert _check(tmp_path, "#!/bin/bash\necho ANVIL_OK\n", task="no_such_task") == 2
 
 
+def test_check_reports_a_missing_script_instead_of_a_traceback(tmp_path, capsys):
+    """Exit 1 is a verdict on the script. A path that does not exist leaves nothing to
+    judge, and a traceback that also exits 1 told a pre-submission hook the script was
+    wrong when the hook was what had been misconfigured. The sound script beside it is not
+    graded either, so no partial answer is printed."""
+    from argparse import Namespace  # noqa: PLC0415
+
+    from anvil.cli import cmd_check  # noqa: PLC0415
+
+    sound = tmp_path / "sound.sh"
+    sound.write_text("#!/bin/bash\n#SBATCH --time=00:10:00\necho ANVIL_OK\n", encoding="utf-8")
+    args = Namespace(scripts=[str(sound), str(tmp_path / "missing.sh")], task=None, tasks="",
+                     no_exec=False, json=False, policy=None, executor="bash")
+    assert cmd_check(args) == 2
+    captured = capsys.readouterr()
+    assert "cannot read" in captured.err and "missing.sh" in captured.err
+    assert captured.out == ""
+
+
+def test_check_reports_an_unreadable_task_file_instead_of_a_traceback(tmp_path, capsys):
+    from argparse import Namespace  # noqa: PLC0415
+
+    from anvil.cli import cmd_check  # noqa: PLC0415
+
+    script = tmp_path / "a.sh"
+    script.write_text("#!/bin/bash\necho ANVIL_OK\n", encoding="utf-8")
+    args = Namespace(scripts=[str(script)], task="t1_hello_serial",
+                     tasks=str(tmp_path / "nowhere" / "no_such_tasks.jsonl"),
+                     no_exec=False, json=False, policy=None, executor="bash")
+    assert cmd_check(args) == 2
+    assert "cannot read the task file" in capsys.readouterr().err
+
+
 # ---------------------------------------------------------------- reasoning models
 def test_thinking_is_only_disabled_when_asked(monkeypatch):
     """`enable_thinking` reaches the chat template, so it must not be passed to the models

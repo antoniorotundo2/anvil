@@ -238,7 +238,9 @@ anvil check job.sh --task t1_mpi_multinode
 ```
 
 The exit code is 0 when every level that ran is satisfied and 1 otherwise, which is what makes it
-usable from a pre-submission hook or a CI step. `--json` prints the same verdict for a machine.
+usable from a pre-submission hook or a CI step. 2 means nothing was judged, because a script, the
+task file, the task or the policy could not be read, so a misconfigured hook is not mistaken for a
+broken script. `--json` prints the same verdict for a machine.
 
 ### Against a site policy
 

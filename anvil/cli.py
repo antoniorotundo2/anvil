@@ -279,13 +279,21 @@ def cmd_check(args: argparse.Namespace) -> int:
     skipped level from counting as a passed one.
 
     The exit code is what makes it composable: 0 when every level that ran is satisfied,
-    1 otherwise, so it drops into a pre-submission hook or a CI step without parsing.
+    1 otherwise, so it drops into a pre-submission hook or a CI step without parsing. 2
+    means nothing was judged: a script, task file, task or policy that could not be read.
     """
     set_functional_executor(getattr(args, "executor", None) or "bash")
 
+    # Exit 2 for anything that leaves nothing to judge, 1 for a verdict against the script.
+    # A path that does not exist used to end in a traceback with exit 1, which a hook reads
+    # as "the script is wrong" when the hook itself was misconfigured.
     task = None
     if args.task:
-        tasks = {t.id: t for t in Task.load_jsonl(args.tasks)}
+        try:
+            tasks = {t.id: t for t in Task.load_jsonl(args.tasks)}
+        except (OSError, ValueError) as exc:
+            print(f"cannot read the task file: {exc}", file=sys.stderr)
+            return 2
         task = tasks.get(args.task)
         if task is None:
             print(f"no task '{args.task}' in {args.tasks}. Known: {', '.join(sorted(tasks))}",
@@ -301,10 +309,19 @@ def cmd_check(args: argparse.Namespace) -> int:
             print(f"cannot read the policy: {exc}", file=sys.stderr)
             return 2
 
+    # Every script is read before any is judged, so a missing one stops the command before
+    # it has printed verdicts for the others that a reader could take for the whole answer.
+    scripts = []
+    for path in args.scripts:
+        try:
+            scripts.append((path, Path(path).read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"cannot read {path}: {exc}", file=sys.stderr)
+            return 2
+
     reports = []
     worst = 0
-    for path in args.scripts:
-        script = Path(path).read_text(encoding="utf-8")
+    for path, script in scripts:
         if task is not None:
             result = verify(script, task, run_functional=not args.no_exec)
             levels = result.levels
