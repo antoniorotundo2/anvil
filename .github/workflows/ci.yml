@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# Read the code and nothing else. No step pushes, comments, tags or publishes, and the token
+# otherwise gets whatever the repository's default grants, which is decided in settings that
+# this file cannot see. Uploading the T3 result files on failure needs no permission here.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
