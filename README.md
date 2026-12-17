@@ -531,6 +531,13 @@ carries, which is why `\date` is a fixed date and not `\today`: two compiles of 
 sources otherwise differ, and after `make paper` a `git status` that reports a modified
 binary would say nothing about whether the paper changed.
 
+Byte-reproducible holds for one toolchain, not across them. After Tectonic was reinstalled as
+0.17.0 and its font cache rebuilt, unchanged sources compiled to a PDF 212 bytes smaller than
+the committed one, with the same text and the same eight pages pixel for pixel: the fonts are
+embedded differently. The committed `paper/anvil.pdf` is built with Tectonic 0.17.0. With another
+version, a modified binary after `make paper` is expected, and `pdftotext` on both copies is what
+tells whether the paper changed.
+
 ## Documentation
 
 - [`docs/DESIGN.md`](docs/DESIGN.md): why execution-based verification, the five levels, the preflight
